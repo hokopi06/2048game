@@ -1,0 +1,798 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>2048 パズルゲーム</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & Noto Sans JP -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans+JP:wght@500;700;900&display=swap" rel="stylesheet">
+    <style>
+        /* 基本フォントと全体設定 */
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            background-color: #faf8ef;
+            color: #776e65;
+            overscroll-behavior: none; /* スマホでの引っ張り更新防止 */
+        }
+
+        /* ゲームボードのコンテナ */
+        .game-board-wrapper {
+            position: relative;
+            width: 100%;
+            max-width: 440px;
+            aspect-ratio: 1 / 1;
+            margin: 0 auto;
+            background-color: #bbada0;
+            border-radius: 12px;
+            padding: 12px;
+            box-sizing: border-box;
+            touch-action: none; /* スワイプ操作時のブラウザ標準スクロールを防止 */
+            user-select: none;
+            -webkit-user-select: none;
+            box-shadow: 0 10px 25px -5px rgba(119, 110, 101, 0.15), 0 8px 10px -6px rgba(119, 110, 101, 0.1);
+        }
+
+        /* 背景の4x4グリッド */
+        .grid-background {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            grid-template-rows: repeat(4, 1fr);
+            gap: 12px;
+            width: 100%;
+            height: 100%;
+        }
+
+        .grid-cell {
+            background-color: rgba(238, 228, 218, 0.35);
+            border-radius: 8px;
+        }
+
+        /* タイル配置用レイヤー */
+        .tile-container {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            right: 12px;
+            bottom: 12px;
+            pointer-events: none;
+        }
+
+        /* 個別のタイル（外側：位置移動を担当） */
+        .tile {
+            position: absolute;
+            width: calc((100% - 36px) / 4); /* 12px * 3 = 36px */
+            height: calc((100% - 36px) / 4);
+            transition: transform 140ms ease-in-out;
+            z-index: 10;
+        }
+
+        /* 個別のタイル（内側：見た目・出現/合体アニメーションを担当） */
+        .tile-inner {
+            width: 100%;
+            height: 100%;
+            border-radius: 8px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: 800;
+            line-height: 1;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+            transition: background-color 150ms ease, color 150ms ease;
+        }
+
+        /* クラシック＆視認性の高いカラーパレット */
+        .tile-2 .tile-inner { background: #eee4da; color: #776e65; font-size: clamp(1.75rem, 8vw, 2.75rem); }
+        .tile-4 .tile-inner { background: #ede0c8; color: #776e65; font-size: clamp(1.75rem, 8vw, 2.75rem); }
+        .tile-8 .tile-inner { background: #f2b179; color: #f9f6f2; font-size: clamp(1.75rem, 8vw, 2.75rem); }
+        .tile-16 .tile-inner { background: #f59563; color: #f9f6f2; font-size: clamp(1.6rem, 7vw, 2.5rem); }
+        .tile-32 .tile-inner { background: #f67c5f; color: #f9f6f2; font-size: clamp(1.6rem, 7vw, 2.5rem); }
+        .tile-64 .tile-inner { background: #f65e3b; color: #f9f6f2; font-size: clamp(1.6rem, 7vw, 2.5rem); }
+        .tile-128 .tile-inner { background: #edcf72; color: #f9f6f2; font-size: clamp(1.4rem, 6vw, 2.1rem); box-shadow: 0 0 15px 4px rgba(243, 215, 116, 0.25); }
+        .tile-256 .tile-inner { background: #edcc61; color: #f9f6f2; font-size: clamp(1.4rem, 6vw, 2.1rem); box-shadow: 0 0 18px 5px rgba(243, 215, 116, 0.35); }
+        .tile-512 .tile-inner { background: #edc850; color: #f9f6f2; font-size: clamp(1.4rem, 6vw, 2.1rem); box-shadow: 0 0 20px 6px rgba(243, 215, 116, 0.45); }
+        .tile-1024 .tile-inner { background: #edc53f; color: #f9f6f2; font-size: clamp(1.15rem, 5vw, 1.75rem); box-shadow: 0 0 22px 7px rgba(243, 215, 116, 0.55); }
+        .tile-2048 .tile-inner { background: #edc22e; color: #f9f6f2; font-size: clamp(1.15rem, 5vw, 1.75rem); box-shadow: 0 0 25px 8px rgba(237, 194, 46, 0.65); }
+        .tile-super .tile-inner { background: #3c3a32; color: #f9f6f2; font-size: clamp(1rem, 4.5vw, 1.5rem); }
+
+        /* 出現アニメーション */
+        @keyframes appear {
+            0% { opacity: 0; transform: scale(0.3); }
+            100% { opacity: 1; transform: scale(1); }
+        }
+        .tile-new .tile-inner {
+            animation: appear 180ms cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
+        }
+
+        /* 合体アニメーション */
+        @keyframes pop {
+            0% { transform: scale(0.8); }
+            50% { transform: scale(1.15); }
+            100% { transform: scale(1); }
+        }
+        .tile-merged {
+            z-index: 20;
+        }
+        .tile-merged .tile-inner {
+            animation: pop 200ms cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        /* スコア加算ポップアップ */
+        @keyframes floatUp {
+            0% { opacity: 1; transform: translateY(0); }
+            100% { opacity: 0; transform: translateY(-28px); }
+        }
+        .score-addition {
+            position: absolute;
+            right: 12px;
+            top: 8px;
+            font-size: 1rem;
+            font-weight: 800;
+            color: rgba(119, 110, 101, 0.9);
+            animation: floatUp 600ms ease-out forwards;
+            pointer-events: none;
+        }
+
+        /* オーバーレイ（ゲームオーバー・クリア） */
+        .game-overlay {
+            position: absolute;
+            inset: 0;
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 50;
+            backdrop-filter: blur(4px);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 250ms ease;
+        }
+        .game-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+        .overlay-gameover {
+            background: rgba(238, 228, 218, 0.82);
+        }
+        .overlay-win {
+            background: rgba(237, 194, 46, 0.65);
+        }
+        .overlay-win h2, .overlay-win p {
+            color: #f9f6f2;
+            text-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
+        }
+
+        /* ボタンのスタイル */
+        .btn-game {
+            transition: transform 100ms ease, background-color 150ms ease, box-shadow 150ms ease;
+        }
+        .btn-game:hover:not(:disabled) {
+            transform: translateY(-1px);
+            filter: brightness(1.05);
+        }
+        .btn-game:active:not(:disabled) {
+            transform: translateY(1px);
+        }
+        .btn-game:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center px-4 py-6 sm:py-10">
+
+    <!-- メインコンテナ -->
+    <div class="w-full max-w-[440px] flex flex-col gap-4">
+
+        <!-- ヘッダー（タイトル & スコア） -->
+        <header class="flex items-start justify-between gap-2">
+            <div>
+                <h1 class="text-5xl sm:text-6xl font-black tracking-tight text-[#776e65] leading-none">2048</h1>
+                <p class="text-xs sm:text-sm text-[#8f7a66] mt-2 font-medium">
+                    同じ数字を合体させて <strong class="text-[#776e65] font-bold">2048</strong> を作ろう！
+                </p>
+            </div>
+
+            <!-- スコアボード -->
+            <div class="flex gap-2 shrink-0">
+                <div class="relative bg-[#bbada0] text-white rounded-lg px-3 sm:px-4 py-2 min-w-[74px] sm:min-w-[88px] text-center shadow-sm">
+                    <div class="text-[10px] sm:text-xs font-bold tracking-wider text-[#eee4da] uppercase">スコア</div>
+                    <div id="score-display" class="text-lg sm:text-xl font-extrabold leading-tight">0</div>
+                    <div id="score-addition-container"></div>
+                </div>
+                <div class="bg-[#bbada0] text-white rounded-lg px-3 sm:px-4 py-2 min-w-[74px] sm:min-w-[88px] text-center shadow-sm">
+                    <div class="text-[10px] sm:text-xs font-bold tracking-wider text-[#eee4da] uppercase">ベスト</div>
+                    <div id="best-score-display" class="text-lg sm:text-xl font-extrabold leading-tight">0</div>
+                </div>
+            </div>
+        </header>
+
+        <!-- コントロールバー（Undo / リスタート） -->
+        <div class="flex items-center justify-between gap-3">
+            <p class="text-xs sm:text-sm text-[#776e65] leading-snug">
+                矢印キー / WASD / スワイプで<br class="sm:hidden">タイルを動かそう
+            </p>
+            <div class="flex gap-2 shrink-0">
+                <button id="undo-btn" class="btn-game flex items-center gap-1.5 bg-[#a6988a] text-[#f9f6f2] font-bold text-xs sm:text-sm px-3.5 py-2.5 rounded-lg shadow-sm" disabled aria-label="1手戻す">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 14 4 9l5-5"/>
+                        <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>
+                    </svg>
+                    <span>1手戻す</span>
+                </button>
+                <button id="restart-btn" class="btn-game flex items-center gap-1.5 bg-[#8f7a66] text-[#f9f6f2] font-bold text-xs sm:text-sm px-4 py-2.5 rounded-lg shadow-sm" aria-label="新しいゲーム">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                        <path d="M3 3v5h5"/>
+                    </svg>
+                    <span>新しいゲーム</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- ゲームボード -->
+        <main class="game-board-wrapper" id="game-board">
+            <!-- 背景グリッド (16マス) -->
+            <div class="grid-background">
+                <div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div>
+                <div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div>
+                <div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div>
+                <div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div><div class="grid-cell"></div>
+            </div>
+
+            <!-- タイル描画レイヤー -->
+            <div class="tile-container" id="tile-container"></div>
+
+            <!-- ゲームオーバー オーバーレイ -->
+            <div id="gameover-overlay" class="game-overlay overlay-gameover text-center px-6">
+                <h2 class="text-4xl sm:text-5xl font-black text-[#776e65] mb-2">ゲームオーバー</h2>
+                <p class="text-sm sm:text-base font-bold text-[#776e65] mb-6">最終スコア: <span id="final-score">0</span></p>
+                <div class="flex gap-3">
+                    <button id="gameover-undo-btn" class="btn-game bg-[#a6988a] text-[#f9f6f2] font-bold text-sm sm:text-base px-5 py-3 rounded-lg shadow-md">
+                        1手戻す
+                    </button>
+                    <button id="retry-btn" class="btn-game bg-[#8f7a66] text-[#f9f6f2] font-bold text-sm sm:text-base px-6 py-3 rounded-lg shadow-md">
+                        もう一度遊ぶ
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2048達成 クリアオーバーレイ -->
+            <div id="win-overlay" class="game-overlay overlay-win text-center px-6">
+                <h2 class="text-4xl sm:text-5xl font-black mb-2">クリア！</h2>
+                <p class="text-sm sm:text-base font-bold mb-6">2048を達成しました！おめでとうございます！</p>
+                <div class="flex gap-3">
+                    <button id="continue-btn" class="btn-game bg-[#f9f6f2] text-[#776e65] font-bold text-sm sm:text-base px-6 py-3 rounded-lg shadow-md">
+                        続ける
+                    </button>
+                    <button id="win-restart-btn" class="btn-game bg-[#8f7a66] text-[#f9f6f2] font-bold text-sm sm:text-base px-6 py-3 rounded-lg shadow-md">
+                        リスタート
+                    </button>
+                </div>
+            </div>
+        </main>
+
+        <!-- 遊び方フッター -->
+        <footer class="mt-2 pt-4 border-t border-[#d8d4d0] text-xs sm:text-sm text-[#776e65] space-y-1.5 leading-relaxed">
+            <p><strong class="font-bold">遊び方：</strong>キーボードの <kbd class="px-1.5 py-0.5 bg-[#eee4da] rounded border border-[#cdc1b4] font-bold text-[11px]">↑ ↓ ← →</kbd> や <kbd class="px-1.5 py-0.5 bg-[#eee4da] rounded border border-[#cdc1b4] font-bold text-[11px]">W A S D</kbd> キー、またはボード上を上下左右にスワイプしてタイルを動かします。</p>
+            <p>同じ数字のタイルがぶつかると合体して2倍の数字になります。すべてのマスが埋まり、動かせるタイルがなくなるとゲームオーバーです。</p>
+        </footer>
+    </div>
+
+    <script>
+        /**
+         * 2048 ゲームロジック & UI制御
+         */
+        (() => {
+            const GRID_SIZE = 4;
+            const BEST_SCORE_KEY = 'game_2048_best_score_ja';
+
+            // DOM要素の取得
+            const gameBoardEl = document.getElementById('game-board');
+            const tileContainerEl = document.getElementById('tile-container');
+            const scoreDisplayEl = document.getElementById('score-display');
+            const bestScoreDisplayEl = document.getElementById('best-score-display');
+            const scoreAdditionContainer = document.getElementById('score-addition-container');
+            const undoBtn = document.getElementById('undo-btn');
+            const restartBtn = document.getElementById('restart-btn');
+            const gameoverOverlay = document.getElementById('gameover-overlay');
+            const winOverlay = document.getElementById('win-overlay');
+            const finalScoreEl = document.getElementById('final-score');
+            const retryBtn = document.getElementById('retry-btn');
+            const gameoverUndoBtn = document.getElementById('gameover-undo-btn');
+            const continueBtn = document.getElementById('continue-btn');
+            const winRestartBtn = document.getElementById('win-restart-btn');
+
+            // ゲーム状態
+            let grid = [];          // 4x4のタイルオブジェクト配列 (null or {id, value, x, y, mergedFrom, isNew})
+            let score = 0;
+            let bestScore = loadBestScore();
+            let won = false;        // 2048に到達済みか
+            let keepPlaying = false;// クリア後に続けるを選択したか
+            let isGameOver = false;
+            let isMoving = false;   // アニメーション中の入力ロック
+            let tileIdCounter = 1;
+            let previousState = null; // 1手戻す(Undo)用のスナップショット
+
+            /**
+             * ベストスコアの読み込み
+             */
+            function loadBestScore() {
+                try {
+                    const saved = localStorage.getItem(BEST_SCORE_KEY);
+                    return saved ? parseInt(saved, 10) || 0 : 0;
+                } catch (e) {
+                    return 0;
+                }
+            }
+
+            /**
+             * ベストスコアの保存
+             */
+            function saveBestScore(value) {
+                try {
+                    localStorage.setItem(BEST_SCORE_KEY, String(value));
+                } catch (e) {
+                    // localStorageが使えない環境では無視
+                }
+            }
+
+            /**
+             * 空の4x4グリッドを作成
+             */
+            function createEmptyGrid() {
+                return Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null));
+            }
+
+            /**
+             * ゲームの初期化・リスタート
+             */
+            function initGame() {
+                grid = createEmptyGrid();
+                score = 0;
+                won = false;
+                keepPlaying = false;
+                isGameOver = false;
+                isMoving = false;
+                previousState = null;
+
+                updateScoreUI(0);
+                bestScoreDisplayEl.textContent = bestScore;
+                hideOverlays();
+                updateUndoButton();
+
+                // 初期タイルを2枚配置
+                addRandomTile();
+                addRandomTile();
+                renderTiles();
+            }
+
+            /**
+             * 現在の状態をUndo用にディープコピー保存
+             */
+            function createSnapshot() {
+                const clonedGrid = grid.map(row =>
+                    row.map(tile => tile ? { id: tile.id, value: tile.value, x: tile.x, y: tile.y } : null)
+                );
+                return {
+                    grid: clonedGrid,
+                    score: score,
+                    won: won,
+                    keepPlaying: keepPlaying
+                };
+            }
+
+            /**
+             * 1手戻す (Undo)
+             */
+            function undoMove() {
+                if (!previousState || isMoving) return;
+
+                grid = previousState.grid.map(row =>
+                    row.map(tile => tile ? { ...tile, isNew: false, mergedFrom: null } : null)
+                );
+                score = previousState.score;
+                won = previousState.won;
+                keepPlaying = previousState.keepPlaying;
+                isGameOver = false;
+                previousState = null;
+
+                updateScoreUI(0);
+                hideOverlays();
+                updateUndoButton();
+                renderTiles();
+            }
+
+            /**
+             * Undoボタンの有効・無効を更新
+             */
+            function updateUndoButton() {
+                const canUndo = previousState !== null;
+                undoBtn.disabled = !canUndo;
+                gameoverUndoBtn.style.display = canUndo ? 'inline-flex' : 'none';
+            }
+
+            /**
+             * 空きマスの座標リストを取得
+             */
+            function getAvailableCells() {
+                const cells = [];
+                for (let y = 0; y < GRID_SIZE; y++) {
+                    for (let x = 0; x < GRID_SIZE; x++) {
+                        if (!grid[y][x]) {
+                            cells.push({ x, y });
+                        }
+                    }
+                }
+                return cells;
+            }
+
+            /**
+             * 空きマスにランダムなタイル(2: 90%, 4: 10%)を追加
+             */
+            function addRandomTile() {
+                const available = getAvailableCells();
+                if (available.length === 0) return null;
+
+                const cell = available[Math.floor(Math.random() * available.length)];
+                const value = Math.random() < 0.9 ? 2 : 4;
+                const tile = {
+                    id: tileIdCounter++,
+                    value: value,
+                    x: cell.x,
+                    y: cell.y,
+                    isNew: true,
+                    mergedFrom: null
+                };
+                grid[cell.y][cell.x] = tile;
+                return tile;
+            }
+
+            /**
+             * タイルを移動・合体させる
+             * @param {'up'|'down'|'left'|'right'} direction
+             */
+            function move(direction) {
+                if (isMoving || isGameOver) return;
+                if (won && !keepPlaying) return;
+
+                const vectors = {
+                    up:    { x: 0,  y: -1 },
+                    down:  { x: 0,  y: 1 },
+                    left:  { x: -1, y: 0 },
+                    right: { x: 1,  y: 0 }
+                };
+                const vector = vectors[direction];
+                if (!vector) return;
+
+                // 移動前のスナップショット（実際に動いた場合のみpreviousStateへ確定）
+                const snapshot = createSnapshot();
+
+                // 走査順を決定（移動先側から処理する）
+                const traversalsX = [0, 1, 2, 3];
+                const traversalsY = [0, 1, 2, 3];
+                if (vector.x === 1) traversalsX.reverse();
+                if (vector.y === 1) traversalsY.reverse();
+
+                // 移動前のフラグをリセット
+                for (let y = 0; y < GRID_SIZE; y++) {
+                    for (let x = 0; x < GRID_SIZE; x++) {
+                        if (grid[y][x]) {
+                            grid[y][x].mergedFrom = null;
+                            grid[y][x].isNew = false;
+                        }
+                    }
+                }
+
+                let moved = false;
+                let scoreGained = 0;
+
+                traversalsY.forEach(y => {
+                    traversalsX.forEach(x => {
+                        const tile = grid[y][x];
+                        if (!tile) return;
+
+                        // 最も遠くの空きマスと、その次のマスを探索
+                        let prevX = x;
+                        let prevY = y;
+                        let nextX = x + vector.x;
+                        let nextY = y + vector.y;
+
+                        while (
+                            nextX >= 0 && nextX < GRID_SIZE &&
+                            nextY >= 0 && nextY < GRID_SIZE &&
+                            !grid[nextY][nextX]
+                        ) {
+                            prevX = nextX;
+                            prevY = nextY;
+                            nextX += vector.x;
+                            nextY += vector.y;
+                        }
+
+                        const nextTile = (
+                            nextX >= 0 && nextX < GRID_SIZE &&
+                            nextY >= 0 && nextY < GRID_SIZE
+                        ) ? grid[nextY][nextX] : null;
+
+                        // 合体可能か判定（同じ数字 & まだ今回のターンで合体していない）
+                        if (nextTile && nextTile.value === tile.value && !nextTile.mergedFrom) {
+                            const mergedValue = tile.value * 2;
+                            const mergedTile = {
+                                id: tileIdCounter++,
+                                value: mergedValue,
+                                x: nextX,
+                                y: nextY,
+                                isNew: false,
+                                mergedFrom: [tile, nextTile]
+                            };
+
+                            grid[nextY][nextX] = mergedTile;
+                            grid[y][x] = null;
+
+                            // 移動アニメーション用の座標を更新
+                            tile.x = nextX;
+                            tile.y = nextY;
+
+                            scoreGained += mergedValue;
+                            moved = true;
+
+                            if (mergedValue === 2048 && !won) {
+                                won = true;
+                            }
+                        } else {
+                            // 合体しない場合は最も遠い空きマスへ移動
+                            if (prevX !== x || prevY !== y) {
+                                grid[y][x] = null;
+                                tile.x = prevX;
+                                tile.y = prevY;
+                                grid[prevY][prevX] = tile;
+                                moved = true;
+                            }
+                        }
+                    });
+                });
+
+                if (moved) {
+                    previousState = snapshot;
+                    updateUndoButton();
+
+                    score += scoreGained;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        saveBestScore(bestScore);
+                        bestScoreDisplayEl.textContent = bestScore;
+                    }
+                    updateScoreUI(scoreGained);
+
+                    // タイルを即座に更新（アニメーション付き）
+                    renderTiles();
+
+                    // 次の操作を少しだけ待って新しいタイルを出現させる
+                    isMoving = true;
+                    setTimeout(() => {
+                        addRandomTile();
+                        renderTiles();
+                        isMoving = false;
+
+                        // クリア判定
+                        if (won && !keepPlaying) {
+                            showWinOverlay();
+                        } else if (!canMove()) {
+                            // ゲームオーバー判定
+                            isGameOver = true;
+                            showGameOverOverlay();
+                        }
+                    }, 120);
+                }
+            }
+
+            /**
+             * まだ動かせる手があるか判定
+             */
+            function canMove() {
+                // 空きマスがあれば移動可能
+                if (getAvailableCells().length > 0) return true;
+
+                // 隣接する同じ数字があれば合体可能
+                for (let y = 0; y < GRID_SIZE; y++) {
+                    for (let x = 0; x < GRID_SIZE; x++) {
+                        const tile = grid[y][x];
+                        if (!tile) continue;
+
+                        if (x + 1 < GRID_SIZE && grid[y][x + 1] && grid[y][x + 1].value === tile.value) {
+                            return true;
+                        }
+                        if (y + 1 < GRID_SIZE && grid[y + 1][x] && grid[y + 1][x].value === tile.value) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            /**
+             * スコア表示を更新
+             */
+            function updateScoreUI(addition) {
+                scoreDisplayEl.textContent = score;
+                if (addition > 0) {
+                    const addEl = document.createElement('div');
+                    addEl.className = 'score-addition';
+                    addEl.textContent = `+${addition}`;
+                    scoreAdditionContainer.appendChild(addEl);
+                    setTimeout(() => addEl.remove(), 600);
+                }
+            }
+
+            /**
+             * タイルの座標をCSS transform値に変換
+             * gapが12pxのため、calc((100% + 12px) * index) で正確な位置に配置
+             */
+            function getTileTransform(x, y) {
+                return `translate(calc(${x} * (100% + 12px)), calc(${y} * (100% + 12px)))`;
+            }
+
+            /**
+             * タイルDOMの生成・更新
+             */
+            function renderTiles() {
+                // 既存のタイル要素をマップ化（スムーズな移動アニメーションのため再利用）
+                const existingElements = new Map();
+                tileContainerEl.querySelectorAll('.tile[data-id]').forEach(el => {
+                    existingElements.set(el.dataset.id, el);
+                });
+
+                const activeIds = new Set();
+
+                // グリッド内のすべてのタイルを描画
+                for (let y = 0; y < GRID_SIZE; y++) {
+                    for (let x = 0; x < GRID_SIZE; x++) {
+                        const tile = grid[y][x];
+                        if (!tile) continue;
+
+                        // 合体元のタイルがある場合は先に移動先へスライドさせて消す
+                        if (tile.mergedFrom) {
+                            tile.mergedFrom.forEach(src => {
+                                const srcEl = existingElements.get(String(src.id));
+                                if (srcEl) {
+                                    srcEl.style.transform = getTileTransform(tile.x, tile.y);
+                                    srcEl.style.zIndex = '5';
+                                    setTimeout(() => srcEl.remove(), 140);
+                                    existingElements.delete(String(src.id));
+                                }
+                            });
+                        }
+
+                        const idStr = String(tile.id);
+                        activeIds.add(idStr);
+
+                        let tileEl = existingElements.get(idStr);
+                        const valueClass = tile.value <= 2048 ? `tile-${tile.value}` : 'tile-super';
+
+                        if (!tileEl) {
+                            // 新規DOM作成
+                            tileEl = document.createElement('div');
+                            tileEl.dataset.id = idStr;
+                            tileEl.className = `tile ${valueClass}`;
+                            if (tile.isNew) tileEl.classList.add('tile-new');
+                            if (tile.mergedFrom) tileEl.classList.add('tile-merged');
+
+                            const inner = document.createElement('div');
+                            inner.className = 'tile-inner';
+                            inner.textContent = tile.value;
+                            tileEl.appendChild(inner);
+
+                            tileEl.style.transform = getTileTransform(tile.x, tile.y);
+                            tileContainerEl.appendChild(tileEl);
+                        } else {
+                            // 既存DOMの位置を更新（CSS transitionで滑らかに移動）
+                            tileEl.style.transform = getTileTransform(tile.x, tile.y);
+                            tileEl.classList.remove('tile-new');
+                        }
+                    }
+                }
+
+                // 不要になったタイル要素を削除
+                existingElements.forEach((el, id) => {
+                    if (!activeIds.has(id)) {
+                        el.remove();
+                    }
+                });
+            }
+
+            /**
+             * オーバーレイ表示・非表示制御
+             */
+            function hideOverlays() {
+                gameoverOverlay.classList.remove('active');
+                winOverlay.classList.remove('active');
+            }
+
+            function showGameOverOverlay() {
+                finalScoreEl.textContent = score;
+                gameoverOverlay.classList.add('active');
+            }
+
+            function showWinOverlay() {
+                winOverlay.classList.add('active');
+            }
+
+            // ==============================
+            // イベントリスナー（キーボード）
+            // ==============================
+            window.addEventListener('keydown', (e) => {
+                // 修飾キー押下時は無視
+                if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+                const keyMap = {
+                    ArrowUp: 'up',    w: 'up',    W: 'up',
+                    ArrowDown: 'down',  s: 'down',  S: 'down',
+                    ArrowLeft: 'left',  a: 'left',  A: 'left',
+                    ArrowRight: 'right', d: 'right', D: 'right'
+                };
+
+                const direction = keyMap[e.key];
+                if (direction) {
+                    e.preventDefault(); // 矢印キーによる画面スクロール防止
+                    move(direction);
+                }
+            });
+
+            // ==============================
+            // イベントリスナー（タッチスワイプ）
+            // ==============================
+            let touchStartX = 0;
+            let touchStartY = 0;
+            const SWIPE_THRESHOLD = 28; // スワイプと判定する最小距離(px)
+
+            gameBoardEl.addEventListener('touchstart', (e) => {
+                if (e.touches.length > 1) return;
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
+            }, { passive: true });
+
+            gameBoardEl.addEventListener('touchmove', (e) => {
+                // ゲームボード上のスワイプ中は画面スクロールを抑止
+                if (e.cancelable) e.preventDefault();
+            }, { passive: false });
+
+            gameBoardEl.addEventListener('touchend', (e) => {
+                if (e.changedTouches.length === 0) return;
+
+                const dx = e.changedTouches[0].clientX - touchStartX;
+                const dy = e.changedTouches[0].clientY - touchStartY;
+                const absX = Math.abs(dx);
+                const absY = Math.abs(dy);
+
+                if (Math.max(absX, absY) >= SWIPE_THRESHOLD) {
+                    if (absX > absY) {
+                        move(dx > 0 ? 'right' : 'left');
+                    } else {
+                        move(dy > 0 ? 'down' : 'up');
+                    }
+                }
+            }, { passive: true });
+
+            // ==============================
+            // ボタン操作
+            // ==============================
+            undoBtn.addEventListener('click', undoMove);
+            gameoverUndoBtn.addEventListener('click', undoMove);
+            restartBtn.addEventListener('click', initGame);
+            retryBtn.addEventListener('click', initGame);
+            winRestartBtn.addEventListener('click', initGame);
+            continueBtn.addEventListener('click', () => {
+                keepPlaying = true;
+                hideOverlays();
+            });
+
+            // 起動時にゲームを開始
+            window.addEventListener('load', initGame);
+        })();
+    </script>
+</body>
+</html>
